@@ -73,6 +73,7 @@ export const TEMPLATE_MODULES: TemplateModule[] = [
     areas: [
       { key: "finance-contracts", name: "Finance contracts" },
       { key: "procurement", name: "Procurement & Purchases" },
+      { key: "fund", name: "Fund documents" },
     ],
   },
   {
