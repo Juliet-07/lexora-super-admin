@@ -25,6 +25,7 @@ import ContractTemplates from "./pages/ContractTemplates";
 import PolicyTemplates from "./pages/PolicyTemplates";
 import PolicyTemplateEditor from "./pages/PolicyTemplateEditor";
 import DemoRequests from "./pages/DemoRequests";
+import Events from "./pages/Events";
 import SupportTickets from "./pages/SupportTickets";
 
 const queryClient = new QueryClient();
@@ -60,6 +61,7 @@ const App = () => (
                     <Route path="/insights/new" element={<InsightEditor />} />
                     <Route path="/insights/:id" element={<InsightEditor />} />
                     <Route path="/newsletter" element={<NewsletterPage />} />
+                    <Route path="/events" element={<Events />} />
                     <Route
                       path="/contact-requests"
                       element={<DemoRequests />}

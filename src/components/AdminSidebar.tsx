@@ -15,6 +15,7 @@ import {
   Inbox,
   LifeBuoy,
   Newspaper,
+  CalendarDays,
   Mail,
   UserCog,
   LogOut,
@@ -53,6 +54,7 @@ const mainItems = [
   { title: "Knowledge Library", url: "/knowledge", icon: BookOpen },
   { title: "Insights", url: "/insights", icon: Newspaper },
   { title: "Newsletter", url: "/newsletter", icon: Mail },
+  { title: "Events", url: "/events", icon: CalendarDays },
   { title: "Contact Requests", url: "/contact-requests", icon: Inbox },
   { title: "Support Tickets", url: "/support-tickets", icon: LifeBuoy },
 ];
