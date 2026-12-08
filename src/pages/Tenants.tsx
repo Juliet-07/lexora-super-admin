@@ -58,6 +58,7 @@ import {
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import IndustrySelect from "@/components/IndustrySelect";
 
 // ─── Types ────────────────────────────────────────────────────
 type Address = {
@@ -125,16 +126,6 @@ type PaginatedResponse = {
 };
 
 // ─── Constants ────────────────────────────────────────────────
-const INDUSTRY_OPTIONS = [
-  "Financial Services",
-  "Legal",
-  "Healthcare",
-  "Real Estate",
-  "Technology",
-  "Insurance",
-  "Consulting",
-  "Other",
-];
 const STEPS = ["Account Info", "Business Info", "Address", "Contact Person"];
 const defaultAddress: Address = {
   street: "",
@@ -369,7 +360,7 @@ export default function Tenants() {
 
   const canAdvance = () => {
     if (step === 0) return !!form.email && !!form.firstName && !!form.lastName;
-    if (step === 1) return !!form.businessName && !!form.industry;
+    if (step === 1) return !!form.businessName && !!form.industry.trim();
     return true;
   };
 
@@ -523,21 +514,10 @@ export default function Tenants() {
                   <Label>
                     Industry <span className="text-destructive">*</span>
                   </Label>
-                  <Select
+                  <IndustrySelect
                     value={form.industry}
-                    onValueChange={(v) => setField("industry", v)}
-                  >
-                    <SelectTrigger className="mt-1.5">
-                      <SelectValue placeholder="Select industry" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {INDUSTRY_OPTIONS.map((i) => (
-                        <SelectItem key={i} value={i}>
-                          {i}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    onChange={(v) => setField("industry", v)}
+                  />
                 </div>
                 <div>
                   <Label>Website</Label>
@@ -708,7 +688,12 @@ export default function Tenants() {
               ) : (
                 <Button
                   className="gradient-primary"
-                  onClick={() => createMutation.mutate(form)}
+                  onClick={() =>
+                    createMutation.mutate({
+                      ...form,
+                      industry: form.industry.trim(),
+                    })
+                  }
                   disabled={createMutation.isPending}
                 >
                   {createMutation.isPending ? (

@@ -53,6 +53,7 @@ import {
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import IndustrySelect from "@/components/IndustrySelect";
 import { PlanSelect } from "@/components/Dropdowns/PlanSelect";
 
 // ─── Types ────────────────────────────────────────────────────
@@ -115,17 +116,6 @@ type ChangePlanPayload = {
   maxUsersOverride: number;
   currency: "USD" | "RWF";
 };
-
-const INDUSTRY_OPTIONS = [
-  "Financial Services",
-  "Legal",
-  "Healthcare",
-  "Real Estate",
-  "Technology",
-  "Insurance",
-  "Consulting",
-  "Other",
-];
 
 // ─── Subcomponents ────────────────────────────────────────────
 function InfoRow({
@@ -755,23 +745,11 @@ export default function TenantDetail() {
             </div>
             <div>
               <Label>Industry</Label>
-              <Select
+              <IndustrySelect
                 value={editForm.industry ?? ""}
-                onValueChange={(v) =>
-                  setEditForm((p) => ({ ...p, industry: v }))
-                }
-              >
-                <SelectTrigger className="mt-1.5">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {INDUSTRY_OPTIONS.map((i) => (
-                    <SelectItem key={i} value={i}>
-                      {i}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={(v) => setEditForm((p) => ({ ...p, industry: v }))}
+                placeholder="Leave unchanged"
+              />
             </div>
             <div>
               <Label>Website</Label>
@@ -816,7 +794,12 @@ export default function TenantDetail() {
             <Button
               className="gradient-primary"
               disabled={updateMutation.isPending}
-              onClick={() => updateMutation.mutate(editForm)}
+              onClick={() =>
+                updateMutation.mutate({
+                  ...editForm,
+                  industry: editForm.industry?.trim(),
+                })
+              }
             >
               {updateMutation.isPending ? (
                 <>
