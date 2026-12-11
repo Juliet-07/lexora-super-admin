@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   EditorContent,
   Extension,
@@ -9,14 +9,24 @@ import {
   type Editor,
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import {
+  Table,
+  TableCell,
+  TableHeader,
+  TableRow,
+} from "@tiptap/extension-table";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
   Bold,
   Italic,
   Strikethrough,
-  Heading2,
-  Heading3,
+  Underline as UnderlineIcon,
+  Indent,
+  Outdent,
+  Link2,
+  RemoveFormatting,
+  Table as TableIcon,
   List,
   ListOrdered,
   Quote,
@@ -55,6 +65,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ImageUploadField } from "@/components/ImageUploadField";
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import type { MergeFieldDef } from "@/lib/contract-merge-fields";
 
@@ -81,6 +92,10 @@ interface RichTextEditorProps {
   // Fill the parent's height and scroll the document inside, instead of
   // growing with the content.
   fill?: boolean;
+  // The toolbar stays in view while the document scrolls (it sticks to the top
+  // of whatever scrolls — the page, a dialog or a panel). Use this to leave room
+  // when something else is pinned at the top of that scroller.
+  stickyTop?: number;
 }
 
 // Shows each {{token}} as a chip. Purely visual — it adds a class around
@@ -177,13 +192,13 @@ const isAlign = (editor: Editor, value: Align) =>
       )
     : editor.isActive({ textAlign: value });
 
-// Font size, stored as <span style="font-size: 18px"> — plain HTML that
-// the tenant app's editor, previews and emails already understand. Written
-// here rather than pulled from a package so the editor needs no new
-// dependency. `setMark("fontSize", { size: "18px" })` applies it to the
-// selection; `unsetMark("fontSize")` returns to the default.
-const FontSize = Mark.create({
-  name: "fontSize",
+// Font size and font family, stored as <span style="font-size: 18px;
+// font-family: …"> — plain HTML that the tenant app's editor, previews, PDFs
+// and emails already understand. Written here rather than pulled from a
+// package so the editor needs no new dependency. Both live on ONE mark so a
+// span carrying both parses back as one mark, not two competing ones.
+const TextStyle = Mark.create({
+  name: "textStyle",
   addAttributes() {
     return {
       size: {
@@ -192,6 +207,12 @@ const FontSize = Mark.create({
         renderHTML: (attrs: { size?: string | null }) =>
           attrs.size ? { style: `font-size: ${attrs.size}` } : {},
       },
+      family: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.style.fontFamily || null,
+        renderHTML: (attrs: { family?: string | null }) =>
+          attrs.family ? { style: `font-family: ${attrs.family}` } : {},
+      },
     };
   },
   parseHTML() {
@@ -199,7 +220,9 @@ const FontSize = Mark.create({
       {
         tag: "span",
         getAttrs: (el: HTMLElement | string) =>
-          typeof el !== "string" && el.style.fontSize ? null : false,
+          typeof el !== "string" && (el.style.fontSize || el.style.fontFamily)
+            ? null
+            : false,
       },
     ];
   },
@@ -207,6 +230,94 @@ const FontSize = Mark.create({
     return ["span", HTMLAttributes, 0];
   },
 });
+
+// Changes one part of the text style and keeps the other, removing the mark
+// altogether once nothing is set.
+function setTextStyle(
+  editor: Editor,
+  patch: { size?: string | null; family?: string | null },
+) {
+  const cur = editor.getAttributes("textStyle") as {
+    size?: string | null;
+    family?: string | null;
+  };
+  const next = { size: cur.size ?? null, family: cur.family ?? null, ...patch };
+  const chain = editor.chain().focus();
+  if (!next.size && !next.family) {
+    chain.unsetMark("textStyle", { extendEmptyMarkRange: true }).run();
+  } else {
+    chain.setMark("textStyle", next).run();
+  }
+}
+
+const FONT_FAMILIES = [
+  { label: "Arial", value: "Arial, sans-serif" },
+  { label: "Times New Roman", value: "'Times New Roman', serif" },
+  { label: "Georgia", value: "Georgia, serif" },
+  { label: "Garamond", value: "Garamond, serif" },
+  { label: "Courier New", value: "'Courier New', monospace" },
+  { label: "Verdana", value: "Verdana, sans-serif" },
+  { label: "Calibri", value: "Calibri, sans-serif" },
+  { label: "Trebuchet MS", value: "'Trebuchet MS', sans-serif" },
+];
+
+// Paragraph / heading indent, stored as an inline left margin so it survives
+// wherever the HTML is shown or turned into a PDF. List items nest instead.
+const INDENT_STEP = 24;
+const Indentable = Extension.create({
+  name: "indentable",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ALIGNABLE,
+        attributes: {
+          indent: {
+            default: 0,
+            parseHTML: (el: HTMLElement) =>
+              parseInt(el.style.marginLeft || "0", 10) || 0,
+            renderHTML: (attrs: { indent?: number }) =>
+              attrs.indent ? { style: `margin-left: ${attrs.indent}px` } : {},
+          },
+        },
+      },
+    ];
+  },
+});
+const changeIndent = (editor: Editor, dir: 1 | -1) => {
+  if (editor.isActive("listItem")) {
+    const chain = editor.chain().focus();
+    (dir === 1
+      ? chain.sinkListItem("listItem")
+      : chain.liftListItem("listItem")
+    ).run();
+    return;
+  }
+  const cur =
+    (editor.getAttributes("paragraph").indent as number | undefined) ??
+    (editor.getAttributes("heading").indent as number | undefined) ??
+    0;
+  const indent = Math.max(0, cur + dir * INDENT_STEP);
+  editor
+    .chain()
+    .focus()
+    .updateAttributes("paragraph", { indent })
+    .updateAttributes("heading", { indent })
+    .run();
+};
+
+// Tables are written as plain <table> with inline borders, so they look the
+// same in the editor, in generated contracts, in PDFs and in e-mail — not
+// only where this editor's own stylesheet is loaded.
+const TABLE_STYLE = "border-collapse: collapse; width: 100%; margin: 8px 0;";
+const CELL_STYLE =
+  "border: 1px solid #999; padding: 4px 8px; vertical-align: top;";
+const HEADER_STYLE = `${CELL_STYLE} background: #f1f5f9; font-weight: bold; text-align: left; color: #111;`;
+const TableExtensions = [
+  Table.configure({ resizable: false, HTMLAttributes: { style: TABLE_STYLE } }),
+  TableRow,
+  TableHeader.configure({ HTMLAttributes: { style: HEADER_STYLE } }),
+  TableCell.configure({ HTMLAttributes: { style: CELL_STYLE } }),
+];
 
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
 
@@ -474,14 +585,185 @@ function MergeFieldPicker({
   );
 }
 
+function TableMenu({ editor }: { editor: Editor }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState(3);
+  const [cols, setCols] = useState(3);
+  const [header, setHeader] = useState(true);
+  const inTable = editor.isActive("table");
+  const item = (
+    label: string,
+    run: () => boolean,
+    can: () => boolean,
+    destructive = false,
+  ) => (
+    <DropdownMenuItem
+      disabled={!inTable || !can()}
+      className={destructive ? "text-destructive focus:text-destructive" : ""}
+      onSelect={() => run()}
+    >
+      {label}
+    </DropdownMenuItem>
+  );
+  const c = () => editor.chain().focus();
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={cn("gap-0.5 px-2", inTable && "bg-accent")}
+            aria-label="Table"
+            title="Table"
+          >
+            <TableIcon className="h-4 w-4" />
+            <ChevronDown className="h-3 w-3 opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          onCloseAutoFocus={(e) => e.preventDefault()}
+        >
+          <DropdownMenuItem onSelect={() => setOpen(true)}>
+            Insert table…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            {inTable ? "Edit this table" : "Click inside a table to edit it"}
+          </DropdownMenuLabel>
+          {item(
+            "Insert row above",
+            () => c().addRowBefore().run(),
+            () => editor.can().addRowBefore(),
+          )}
+          {item(
+            "Insert row below",
+            () => c().addRowAfter().run(),
+            () => editor.can().addRowAfter(),
+          )}
+          {item(
+            "Insert column left",
+            () => c().addColumnBefore().run(),
+            () => editor.can().addColumnBefore(),
+          )}
+          {item(
+            "Insert column right",
+            () => c().addColumnAfter().run(),
+            () => editor.can().addColumnAfter(),
+          )}
+          <DropdownMenuSeparator />
+          {item(
+            "Header row on / off",
+            () => c().toggleHeaderRow().run(),
+            () => editor.can().toggleHeaderRow(),
+          )}
+          {item(
+            "Merge cells",
+            () => c().mergeCells().run(),
+            () => editor.can().mergeCells(),
+          )}
+          {item(
+            "Split cell",
+            () => c().splitCell().run(),
+            () => editor.can().splitCell(),
+          )}
+          <DropdownMenuSeparator />
+          {item(
+            "Delete row",
+            () => c().deleteRow().run(),
+            () => editor.can().deleteRow(),
+            true,
+          )}
+          {item(
+            "Delete column",
+            () => c().deleteColumn().run(),
+            () => editor.can().deleteColumn(),
+            true,
+          )}
+          {item(
+            "Delete table",
+            () => c().deleteTable().run(),
+            () => editor.can().deleteTable(),
+            true,
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-xs">
+          <DialogHeader>
+            <DialogTitle>Insert table</DialogTitle>
+            <DialogDescription>
+              Placed where your cursor is. Press Tab in the last cell to add a
+              row.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label>Rows</Label>
+              <Input
+                type="number"
+                min={1}
+                max={50}
+                value={rows}
+                onChange={(e) => setRows(Number(e.target.value))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Columns</Label>
+              <Input
+                type="number"
+                min={1}
+                max={12}
+                value={cols}
+                onChange={(e) => setCols(Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={header}
+              onChange={(e) => setHeader(e.target.checked)}
+            />
+            First row is a header
+          </label>
+          <DialogFooter>
+            <Button
+              type="button"
+              onClick={() => {
+                editor
+                  .chain()
+                  .focus()
+                  .insertTable({
+                    rows: Math.min(Math.max(rows || 1, 1), 50),
+                    cols: Math.min(Math.max(cols || 1, 1), 12),
+                    withHeaderRow: header,
+                  })
+                  .run();
+                setOpen(false);
+              }}
+            >
+              Insert
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function Toolbar({
   editor,
   mergeFields,
   images,
+  stuckAt,
 }: {
   editor: Editor;
   mergeFields: MergeFieldDef[];
   images?: boolean;
+  stuckAt: number;
 }) {
   const [imageOpen, setImageOpen] = useState(false);
   // The editor doesn't re-render React on selection moves, so without this
@@ -495,7 +777,10 @@ function Toolbar({
     };
   }, [editor]);
   return (
-    <div className="flex flex-wrap items-center gap-1 border-b bg-muted/40 px-2 py-1.5">
+    <div
+      className="sticky z-20 flex flex-wrap items-center gap-1 border-b bg-card/95 px-2 py-1.5 shadow-sm backdrop-blur"
+      style={{ top: stuckAt }}
+    >
       <Toggle
         size="sm"
         pressed={editor.isActive("bold")}
@@ -511,6 +796,14 @@ function Toolbar({
         aria-label="Italic"
       >
         <Italic className="h-4 w-4" />
+      </Toggle>
+      <Toggle
+        size="sm"
+        pressed={editor.isActive("underline")}
+        onPressedChange={() => editor.chain().focus().toggleUnderline().run()}
+        aria-label="Underline"
+      >
+        <UnderlineIcon className="h-4 w-4" />
       </Toggle>
       <Toggle
         size="sm"
@@ -538,11 +831,83 @@ function Toolbar({
             variant="ghost"
             size="sm"
             className="h-8 gap-1 px-2 text-xs"
+            aria-label="Paragraph style"
+          >
+            {editor.isActive("heading", { level: 1 })
+              ? "Heading 1"
+              : editor.isActive("heading", { level: 2 })
+                ? "Heading 2"
+                : editor.isActive("heading", { level: 3 })
+                  ? "Heading 3"
+                  : "Paragraph"}
+            <ChevronDown className="h-3 w-3 opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem
+            onSelect={() => editor.chain().focus().setParagraph().run()}
+          >
+            Paragraph
+          </DropdownMenuItem>
+          {([1, 2, 3] as const).map((level) => (
+            <DropdownMenuItem
+              key={level}
+              onSelect={() =>
+                editor.chain().focus().setHeading({ level }).run()
+              }
+            >
+              Heading {level}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1 px-2 text-xs"
+            aria-label="Font"
+          >
+            {FONT_FAMILIES.find(
+              (f) => f.value === editor.getAttributes("textStyle").family,
+            )?.label ?? "Font"}
+            <ChevronDown className="h-3 w-3 opacity-60" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
+          <DropdownMenuItem
+            onSelect={() => setTextStyle(editor, { family: null })}
+          >
+            Default
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {FONT_FAMILIES.map((f) => (
+            <DropdownMenuItem
+              key={f.value}
+              style={{ fontFamily: f.value }}
+              onSelect={() => setTextStyle(editor, { family: f.value })}
+            >
+              {f.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1 px-2 text-xs"
             aria-label="Font size"
           >
             <Type className="h-4 w-4" />
             {(
-              editor.getAttributes("fontSize").size as string | undefined
+              editor.getAttributes("textStyle").size as string | undefined
             )?.replace("px", "") ?? "Size"}
             <ChevronDown className="h-3 w-3 opacity-60" />
           </Button>
@@ -550,13 +915,7 @@ function Toolbar({
         <DropdownMenuContent align="start" className="max-h-72 overflow-y-auto">
           <DropdownMenuLabel>Font size</DropdownMenuLabel>
           <DropdownMenuItem
-            onSelect={() =>
-              editor
-                .chain()
-                .focus()
-                .unsetMark("fontSize", { extendEmptyMarkRange: true })
-                .run()
-            }
+            onSelect={() => setTextStyle(editor, { size: null })}
           >
             Default
           </DropdownMenuItem>
@@ -564,42 +923,13 @@ function Toolbar({
           {FONT_SIZES.map((px) => (
             <DropdownMenuItem
               key={px}
-              onSelect={() =>
-                editor
-                  .chain()
-                  .focus()
-                  .setMark("fontSize", { size: `${px}px` })
-                  .run()
-              }
+              onSelect={() => setTextStyle(editor, { size: `${px}px` })}
             >
               <span style={{ fontSize: Math.min(px, 24) }}>{px}</span>
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-
-      <Separator orientation="vertical" className="mx-1 h-6" />
-
-      <Toggle
-        size="sm"
-        pressed={editor.isActive("heading", { level: 2 })}
-        onPressedChange={() =>
-          editor.chain().focus().toggleHeading({ level: 2 }).run()
-        }
-        aria-label="Heading 2"
-      >
-        <Heading2 className="h-4 w-4" />
-      </Toggle>
-      <Toggle
-        size="sm"
-        pressed={editor.isActive("heading", { level: 3 })}
-        onPressedChange={() =>
-          editor.chain().focus().toggleHeading({ level: 3 }).run()
-        }
-        aria-label="Heading 3"
-      >
-        <Heading3 className="h-4 w-4" />
-      </Toggle>
 
       <Separator orientation="vertical" className="mx-1 h-6" />
 
@@ -646,10 +976,63 @@ function Toolbar({
         type="button"
         variant="ghost"
         size="sm"
+        onClick={() => changeIndent(editor, -1)}
+        aria-label="Decrease indent"
+        title="Decrease indent"
+      >
+        <Outdent className="h-4 w-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => changeIndent(editor, 1)}
+        aria-label="Increase indent"
+        title="Increase indent"
+      >
+        <Indent className="h-4 w-4" />
+      </Button>
+
+      <Separator orientation="vertical" className="mx-1 h-6" />
+
+      <TableMenu editor={editor} />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          const prev = editor.getAttributes("link").href as string | undefined;
+          const url = window.prompt("Web address", prev ?? "https://");
+          if (url === null) return;
+          const chain = editor.chain().focus().extendMarkRange("link");
+          if (!url.trim() || url.trim() === "https://") chain.unsetLink().run();
+          else chain.setLink({ href: url.trim() }).run();
+        }}
+        aria-label="Link"
+        title="Link"
+      >
+        <Link2 className="h-4 w-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
         onClick={() => editor.chain().focus().setHorizontalRule().run()}
         aria-label="Divider"
       >
         <Minus className="h-4 w-4" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() =>
+          editor.chain().focus().unsetAllMarks().clearNodes().run()
+        }
+        aria-label="Clear formatting"
+        title="Clear formatting"
+      >
+        <RemoveFormatting className="h-4 w-4" />
       </Button>
 
       {images && (
@@ -734,12 +1117,33 @@ export function RichTextEditor({
   highlightTokens,
   onEditorReady,
   fill = false,
+  stickyTop = 0,
 }: RichTextEditorProps) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [stuckAt, setStuckAt] = useState(stickyTop);
+  // A sticky bar sits inside the scrolling area's padding, so text scrolling
+  // under it would show above the bar. Pull the bar up by that padding.
+  useEffect(() => {
+    let el: HTMLElement | null = wrapRef.current?.parentElement ?? null;
+    while (el) {
+      const oy = getComputedStyle(el).overflowY;
+      if (oy === "auto" || oy === "scroll") {
+        setStuckAt(
+          stickyTop - (parseFloat(getComputedStyle(el).paddingTop) || 0),
+        );
+        return;
+      }
+      el = el.parentElement;
+    }
+    setStuckAt(stickyTop);
+  }, [stickyTop]);
   const editor = useEditor({
     extensions: [
       StarterKit,
-      FontSize,
+      TextStyle,
       TextAlign,
+      Indentable,
+      ...TableExtensions,
       ...(images ? [ImageBlock] : []),
       MergeTokenHighlight,
     ],
@@ -751,6 +1155,7 @@ export function RichTextEditor({
           "prose-headings:text-foreground prose-p:text-foreground/90 prose-strong:text-foreground",
           "prose-li:text-foreground/90 prose-blockquote:border-primary prose-blockquote:text-muted-foreground",
           "prose-img:rounded-lg prose-img:mx-auto prose-hr:my-8",
+          "[&_td_p]:m-0 [&_th_p]:m-0 [&_th_p]:!text-[#111] [&_table]:my-3",
           fill ? "min-h-full" : "min-h-[420px]",
         ),
       },
@@ -786,13 +1191,21 @@ export function RichTextEditor({
 
   return (
     <div
+      ref={wrapRef}
       className={cn(
-        "rounded-lg border bg-card overflow-hidden",
-        fill && "flex h-full min-h-0 flex-col",
+        "rounded-lg border bg-card",
+        // clipping would break the sticky toolbar, so only the fixed-height
+        // layout (where the toolbar never scrolls anyway) clips its corners
+        fill && "flex h-full min-h-0 flex-col overflow-hidden",
         className,
       )}
     >
-      <Toolbar editor={editor} mergeFields={mergeFields} images={images} />
+      <Toolbar
+        editor={editor}
+        mergeFields={mergeFields}
+        images={images}
+        stuckAt={stuckAt}
+      />
       {fill ? (
         <div
           className="min-h-0 flex-1 cursor-text overflow-y-auto"
@@ -824,6 +1237,7 @@ export function RichTextView({
         "prose prose-invert prose-sm sm:prose-base max-w-none",
         "prose-headings:text-foreground prose-p:text-foreground/90 prose-strong:text-foreground",
         "prose-li:text-foreground/90 prose-blockquote:border-primary prose-blockquote:text-muted-foreground",
+        "[&_td_p]:m-0 [&_th_p]:m-0 [&_th_p]:!text-[#111] [&_table]:my-3",
         className,
       )}
       dangerouslySetInnerHTML={{
