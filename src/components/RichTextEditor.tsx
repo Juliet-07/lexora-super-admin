@@ -68,9 +68,8 @@ import {
   HouseButtons,
   HouseCheckBar,
   HouseTypeMenu,
-  insertBlocks,
 } from "@/components/richtext/HouseStyleControls";
-import { HOUSE, parseImport } from "@/lib/houseStyle";
+import { HOUSE } from "@/lib/houseStyle";
 import { Toggle } from "@/components/ui/toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1432,8 +1431,13 @@ export function RichTextEditor({
       attributes: {
         class: cn(
           houseStyle
-            ? // the contract as a page: white, black text, the house typeface
-              "lx-doc prose prose-sm max-w-none bg-white px-12 py-10 text-black focus:outline-none [&_td_p]:m-0 [&_th_p]:m-0 [&_table]:my-2 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:text-lg [&_h2]:font-bold [&_h3]:text-base [&_h3]:font-bold [&_h1]:text-black [&_h2]:text-black [&_h3]:text-black [&_p]:text-black [&_li]:text-black [&_strong]:text-black"
+            ? // the contract in the house typeface, on the app's own colours
+              cn(
+                "lx-doc lx-themed prose prose-invert prose-sm max-w-none px-6 py-4 focus:outline-none",
+                "prose-headings:text-foreground prose-p:text-foreground/90 prose-strong:text-foreground",
+                "prose-li:text-foreground/90 [&_td_p]:m-0 [&_th_p]:m-0 [&_table]:my-2",
+                "[&_h1]:text-xl [&_h1]:font-bold [&_h2]:text-lg [&_h2]:font-bold [&_h3]:text-base [&_h3]:font-bold",
+              )
             : cn(
                 "prose prose-invert prose-sm sm:prose-base max-w-none px-4 py-4 focus:outline-none",
                 "prose-headings:text-foreground prose-p:text-foreground/90 prose-strong:text-foreground",
@@ -1444,24 +1448,6 @@ export function RichTextEditor({
           fill ? "min-h-full" : "min-h-[420px]",
         ),
       },
-      // Pasting several lines (or a table) lays them out in the house style.
-      handlePaste: houseStyle
-        ? (view, event) => {
-            const text = event.clipboardData?.getData("text/plain") ?? "";
-            const html = event.clipboardData?.getData("text/html") ?? "";
-            const hasTable = /<table/i.test(html);
-            const lines = text.split(/\r?\n/).filter((l) => l.trim());
-            if (lines.length < 2 && !hasTable) return false;
-            const ed = editorRef.current;
-            if (!ed) return false;
-            event.preventDefault();
-            insertBlocks(ed, parseImport(hasTable ? html : text).html);
-            toast.success("Pasted in the house style.", {
-              description: "Ctrl+Z undoes it.",
-            });
-            return true;
-          }
-        : undefined,
     },
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
   });

@@ -315,6 +315,75 @@ function dedupeIds(blocks: HTMLElement[]) {
   }
 }
 
+// ─────────────────────────────────────────────────────────────
+// Jumping to a clause
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * A brief highlight, so the eye finds the clause. It is drawn with the Web
+ * Animations API rather than a class, because an editor that manages its own
+ * DOM (TipTap) would redraw a paragraph whose attributes were changed.
+ */
+export function flashElement(el: HTMLElement) {
+  if (typeof el.animate === "function") {
+    el.animate(
+      [
+        { backgroundColor: "rgba(255, 214, 10, 0.45)" },
+        { backgroundColor: "rgba(255, 214, 10, 0)" },
+      ],
+      { duration: 1600, easing: "ease-out" },
+    );
+    return;
+  }
+  el.classList.remove("lx-flash");
+  void el.offsetWidth;
+  el.classList.add("lx-flash");
+  setTimeout(() => el.classList.remove("lx-flash"), 1500);
+}
+
+/** Scrolls a paragraph into view and flashes it so the eye finds it. */
+export function jumpTo(el: HTMLElement) {
+  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  flashElement(el);
+}
+
+/**
+ * The paragraph a cross-reference points to: looked for in the reference's
+ * own document first (the nearest ancestor that holds it), so two copies of a
+ * contract on one page (an editor and a preview) each jump within themselves.
+ */
+export function findRefTarget(ref: Element): HTMLElement | null {
+  const id = ref.getAttribute("data-lx-ref");
+  if (!id) return null;
+  const sel = `[data-lx-id="${id.replace(/["\\]/g, "")}"]`;
+  let scope: Element | null = ref.parentElement;
+  while (scope) {
+    const hit = scope.querySelector<HTMLElement>(sel);
+    if (hit) return hit;
+    scope = scope.parentElement;
+  }
+  return null;
+}
+
+/**
+ * Makes every cross-reference in the app clickable: one listener on the
+ * document, so it covers editors, previews and read-only views alike.
+ * Returns a function that removes it.
+ */
+export function installRefJump(doc: Document = document): () => void {
+  const onClick = (e: MouseEvent) => {
+    const t = e.target as Element | null;
+    const ref = t?.closest?.("[data-lx-ref]");
+    if (!ref || e.defaultPrevented) return;
+    const target = findRefTarget(ref);
+    if (!target) return;
+    e.preventDefault();
+    jumpTo(target);
+  };
+  doc.addEventListener("click", onClick);
+  return () => doc.removeEventListener("click", onClick);
+}
+
 export const newId = () =>
   "b" +
   Math.random().toString(36).slice(2, 8) +

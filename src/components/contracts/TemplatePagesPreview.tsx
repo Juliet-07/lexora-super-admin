@@ -85,7 +85,12 @@ export function TemplatePagesPreview({
         </Page>
       )}
       <Page label="Body">
-        <RichTextView html={bodyEmpty ? "" : transform(bodyHtml)} />
+        <RichTextView
+          html={bodyEmpty ? "" : transform(bodyHtml)}
+          className={
+            /data-lx="/.test(bodyHtml) ? "lx-doc lx-themed" : undefined
+          }
+        />
       </Page>
     </div>
   );

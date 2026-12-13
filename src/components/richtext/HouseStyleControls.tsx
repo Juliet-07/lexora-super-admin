@@ -1,23 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
-import {
-  ChevronDown,
-  ClipboardPaste,
-  Hash,
-  ListTree,
-  Sparkles,
-} from "lucide-react";
+import { ChevronDown, Hash, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,11 +11,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
   KIND_LABEL,
@@ -38,14 +18,10 @@ import {
   checkHouseStyle,
   documentSummary,
   formatDocument,
-  parseImport,
   type LxKind,
   type StyleIssue,
 } from "@/lib/houseStyle";
-import {
-  houseParagraphs,
-  type HouseParagraph,
-} from "@/components/richtext/houseStyleExtension";
+import { houseParagraphs } from "@/components/richtext/houseStyleExtension";
 
 const cmd = (editor: Editor) => editor.chain().focus() as any;
 
@@ -118,54 +94,10 @@ export function HouseTypeMenu({ editor }: { editor: Editor }) {
   );
 }
 
-const flash = (editor: Editor, pos: number) => {
-  const dom = editor.view.nodeDOM(pos) as HTMLElement | null;
-  if (!dom?.classList) return;
-  dom.scrollIntoView({ block: "center", behavior: "smooth" });
-  dom.classList.remove("lx-flash");
-  void dom.offsetWidth;
-  dom.classList.add("lx-flash");
-  setTimeout(() => dom.classList.remove("lx-flash"), 1500);
-};
-
-/** Puts imported paragraphs after the one under the cursor (or in its place when it is empty). */
-export function insertBlocks(editor: Editor, html: string) {
-  const { $from } = editor.state.selection;
-  const top = $from.depth >= 1 ? $from.node(1) : null;
-  if (!top) {
-    cmd(editor).insertContent(html).run();
-    return;
-  }
-  const from = $from.before(1);
-  const to = $from.after(1);
-  const empty = top.type.name === "paragraph" && !top.textContent.trim();
-  cmd(editor)
-    .insertContentAt(empty ? { from, to } : to, html)
-    .run();
-}
-
-/** Contents, cross-reference, import and Format document. */
+/** Cross-reference and Format document. (The contents are in the side panel.) */
 export function HouseButtons({ editor }: { editor: Editor }) {
-  const [subClauses, setSubClauses] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [text, setText] = useState("");
   const paras = houseParagraphs(editor);
-  const contents = paras.filter(
-    (p) =>
-      p.kind === "h" ||
-      p.kind === "sch" ||
-      (subClauses && p.kind === "c1" && p.text),
-  );
   const refTargets = paras.filter((p) => p.kind !== "cont");
-
-  const goTo = (p: HouseParagraph) => {
-    editor
-      .chain()
-      .focus()
-      .setTextSelection(p.pos + 1)
-      .run();
-    flash(editor, p.pos);
-  };
 
   const runFormat = () => {
     const root = document.createElement("div");
@@ -194,75 +126,8 @@ export function HouseButtons({ editor }: { editor: Editor }) {
     });
   };
 
-  const runImport = (mode: "cursor" | "replace") => {
-    if (!text.trim()) return;
-    const res = parseImport(text);
-    if (mode === "replace")
-      editor.chain().focus().setContent(res.html, { emitUpdate: true }).run();
-    else insertBlocks(editor, res.html);
-    setImportOpen(false);
-    setText("");
-    const s = res.stats;
-    toast.success(
-      `Added ${s.clauses} clause${s.clauses === 1 ? "" : "s"}, ${s.schedules} schedule${s.schedules === 1 ? "" : "s"}` +
-        (s.references
-          ? `, ${s.references} cross-reference${s.references === 1 ? "" : "s"} linked`
-          : "") +
-        ".",
-      { description: "Ctrl+Z undoes it." },
-    );
-  };
-
   return (
     <>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-label="Contents"
-            title="Contents: jump to a clause or schedule"
-          >
-            <ListTree className="h-4 w-4" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-80 p-0">
-          <div className="flex items-center justify-between border-b px-3 py-2">
-            <span className="text-sm font-medium">Contents</span>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              Show sub-clauses
-              <Switch checked={subClauses} onCheckedChange={setSubClauses} />
-            </label>
-          </div>
-          <div className="max-h-72 overflow-auto py-1">
-            {contents.length === 0 && (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                No clause headings yet. Choose “Clause heading” in the paragraph
-                type menu, or use Format document on pasted text.
-              </p>
-            )}
-            {contents.map((p, i) => (
-              <button
-                key={i}
-                type="button"
-                className={cn(
-                  "flex w-full gap-2 px-3 py-1 text-left text-xs hover:bg-muted",
-                  p.kind === "c1" && "pl-7 text-muted-foreground",
-                  p.kind !== "c1" && "font-medium",
-                )}
-                onClick={() => goTo(p)}
-              >
-                <span className="shrink-0">{p.num}</span>
-                <span className="truncate">
-                  {p.kind === "c1" ? p.text.slice(0, 60) : p.text.toUpperCase()}
-                </span>
-              </button>
-            ))}
-          </div>
-        </PopoverContent>
-      </Popover>
-
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -280,6 +145,12 @@ export function HouseButtons({ editor }: { editor: Editor }) {
         <DropdownMenuContent
           align="start"
           className="max-h-72 w-72 overflow-auto"
+          // the caret goes back into the text, just after the number, so
+          // typing carries on from there
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            editor.commands.focus();
+          }}
         >
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Insert a cross-reference
@@ -307,16 +178,6 @@ export function HouseButtons({ editor }: { editor: Editor }) {
 
       <Button
         type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => setImportOpen(true)}
-        aria-label="Import or paste a contract"
-        title="Import or paste a contract: the house style is applied"
-      >
-        <ClipboardPaste className="h-4 w-4" />
-      </Button>
-      <Button
-        type="button"
         size="sm"
         className="ml-1 h-8 gap-1.5 bg-[#6C5CE7] px-2.5 text-xs text-white hover:bg-[#5b4bd6]"
         onClick={runFormat}
@@ -325,52 +186,6 @@ export function HouseButtons({ editor }: { editor: Editor }) {
         <Sparkles className="h-3.5 w-3.5" />
         Format document
       </Button>
-
-      <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Import or paste a contract</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Paste the text of a contract, or open a .txt or .html file. Clause
-            numbers typed in the text (1.1, (a), (i)) become automatic
-            numbering, schedules start on a new page, defined terms are put in
-            bold and “Clause 4.2” becomes a cross-reference that follows the
-            clause.
-          </p>
-          <Textarea
-            rows={12}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Paste the contract text here…"
-            className="font-mono text-xs"
-          />
-          <input
-            type="file"
-            accept=".txt,.html,.htm,text/plain,text/html"
-            className="text-xs"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (f) setText(await f.text());
-            }}
-          />
-          <DialogFooter className="gap-2 sm:gap-2">
-            <Button
-              variant="outline"
-              disabled={!text.trim()}
-              onClick={() => runImport("cursor")}
-            >
-              Insert at the cursor
-            </Button>
-            <Button
-              disabled={!text.trim()}
-              onClick={() => runImport("replace")}
-            >
-              Replace the document
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

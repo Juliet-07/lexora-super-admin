@@ -67,7 +67,6 @@ p[data-lx="sch"] {
   font-family: Aptos, "Aptos Display", Calibri, "Segoe UI", Arial, sans-serif;
   font-size: 11pt;
   line-height: 1.15;
-  color: #000;
 }
 .lx-doc p:not([data-lx]) {
   margin: 0 0 6pt;
@@ -82,6 +81,15 @@ p[data-lx="sch"] {
 }
 [data-lx-ref] {
   border-bottom: 1px dotted #9a92ef;
+  cursor: pointer;
+}
+[data-lx-ref]:hover {
+  background: rgba(108, 92, 231, 0.12);
+}
+/* a clause scrolled to from the contents or a cross-reference stops below the
+   sticky toolbar, not under it */
+[data-lx] {
+  scroll-margin-top: 72px;
 }
 @keyframes lx-flash {
   0% {
@@ -98,4 +106,25 @@ p[data-lx="sch"] {
 .lx-doc th p {
   margin: 0;
   text-align: left;
+}
+
+/*
+ * In the admin app the document sits on the app's own background (it is not a
+ * white page), so text and links take the theme's colours. Tables are stored
+ * with black borders and black text so they print right; here they are drawn
+ * in the theme's colours instead.
+ */
+.lx-themed {
+  color: hsl(var(--foreground));
+}
+.lx-themed table td,
+.lx-themed table th {
+  border-color: hsl(var(--muted-foreground) / 0.55) !important;
+  color: inherit !important;
+}
+.lx-themed a {
+  color: hsl(var(--primary));
+}
+.lx-themed [data-lx-ref] {
+  color: hsl(var(--primary));
 }

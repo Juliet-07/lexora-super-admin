@@ -38,6 +38,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { RichTextEditor } from "@/components/RichTextEditor";
+import { ContentsPanel } from "@/components/ContentsPanel";
 import { TemplatePagesPreview } from "./TemplatePagesPreview";
 import { hasText, outlineOf } from "@/lib/contract-structure";
 import { MergeFieldsSidePanel } from "@/components/contracts/MergeFieldsSidePanel";
@@ -108,6 +109,8 @@ export function TemplateEditorWorkspace({
   );
   const titleRef = useRef<HTMLInputElement | null>(null);
   const bodyEditorRef = useRef<Editor | null>(null);
+  // the element holding the body — the Contents panel reads its clauses here
+  const bodyDocRef = useRef<HTMLDivElement>(null);
   const coverEditorRef = useRef<Editor | null>(null);
   const touchedRef = useRef(false);
   // The editor being typed in. The contents part has none, so a field added
@@ -743,7 +746,7 @@ export function TemplateEditorWorkspace({
                     paste a contract and press Format document to apply the
                     house style.
                   </p>
-                  <div className="min-h-0 flex-1">
+                  <div ref={bodyDocRef} className="min-h-0 flex-1">
                     <RichTextEditor
                       fill
                       houseStyle
@@ -758,22 +761,30 @@ export function TemplateEditorWorkspace({
                 </div>
 
                 {part !== "toc" && (
-                  <div className="min-h-[320px] lg:min-h-0">
-                    <MergeFieldsSidePanel
-                      fields={fields}
-                      loading={registryQuery.isLoading}
-                      offline={offline}
-                      counts={counts}
-                      unknown={unknown}
-                      elsewhere={elsewhere}
-                      legacy={legacy}
-                      index={index}
-                      onFind={findToken}
-                      onReplace={replaceToken}
-                      onRemove={(t) => replaceToken(t, null)}
-                      repeated={repeated}
-                      onInsert={insertField}
-                    />
+                  <div className="flex min-h-[320px] flex-col gap-3 lg:min-h-0">
+                    {part === "body" && (
+                      <ContentsPanel
+                        rootRef={bodyDocRef}
+                        className="max-h-[40%] shrink-0 overflow-y-auto"
+                      />
+                    )}
+                    <div className="min-h-0 flex-1">
+                      <MergeFieldsSidePanel
+                        fields={fields}
+                        loading={registryQuery.isLoading}
+                        offline={offline}
+                        counts={counts}
+                        unknown={unknown}
+                        elsewhere={elsewhere}
+                        legacy={legacy}
+                        index={index}
+                        onFind={findToken}
+                        onReplace={replaceToken}
+                        onRemove={(t) => replaceToken(t, null)}
+                        repeated={repeated}
+                        onInsert={insertField}
+                      />
+                    </div>
                   </div>
                 )}
               </div>

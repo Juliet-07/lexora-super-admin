@@ -37,6 +37,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { RichTextEditor } from "@/components/RichTextEditor";
+import { ContentsPanel } from "@/components/ContentsPanel";
 import { TemplatePagesPreview } from "@/components/contracts/TemplatePagesPreview";
 import { hasText, outlineOf } from "@/lib/contract-structure";
 import {
@@ -100,6 +101,8 @@ export default function PolicyTemplateEditor() {
   // them: the cover page, the contents page, then the body.
   const [part, setPart] = useState<"cover" | "toc" | "body">("body");
   const coverEditorRef = useRef<Editor | null>(null);
+  // the element holding the body — the Contents panel reads its clauses here
+  const bodyDocRef = useRef<HTMLDivElement>(null);
   const coverEmpty = !hasText(form.coverPage);
   // The contents page is read off the body's headings, so it can't disagree
   // with the policy.
@@ -423,9 +426,9 @@ export default function PolicyTemplateEditor() {
                     </CardTitle>
                     <CardDescription>
                       It goes on its own page after the cover and before the
-                      body, and is built automatically from the headings
-                      (Heading 1–3) you use in it — you never type it, so it
-                      can't fall out of step with the policy.
+                      body, and is built automatically from the clause headings
+                      and schedules (or Heading 1–3) you use in it — you never
+                      type it, so it can't fall out of step with the policy.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -465,8 +468,8 @@ export default function PolicyTemplateEditor() {
                             </ol>
                           ) : (
                             <p className="text-sm text-muted-foreground">
-                              Nothing yet — use Heading 1–3 in the body and they
-                              appear here.
+                              Nothing yet — add clause headings (or Heading 1–3)
+                              in the body and they appear here.
                             </p>
                           )}
                         </div>
@@ -481,30 +484,39 @@ export default function PolicyTemplateEditor() {
                   <CardHeader>
                     <CardTitle className="text-base">Body</CardTitle>
                     <CardDescription>
-                      The policy itself, written as one document. Use Heading
-                      1–3 for the parts you want in the table of contents — when
-                      a tenant starts a policy from this template, each heading
-                      becomes a section they can still edit.
+                      The policy itself, written as one document in the house
+                      style — the same as a contract. Choose each paragraph's
+                      type (clause heading, 1.1, (a), (i), schedule): the
+                      numbers are added automatically, and the clause headings
+                      and schedules build the table of contents. Tab and
+                      Shift+Tab change the level; press Format document on
+                      pasted text to apply the style.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {errors.body && (
                       <p className="text-xs text-destructive">{errors.body}</p>
                     )}
-                    <RichTextEditor
-                      value={form.body}
-                      onChange={(html) => set("body", html)}
-                      mergeFields={mergeFields}
-                      highlightTokens={
-                        mergeFields.length ? knownTokens : undefined
-                      }
-                    />
+                    <div ref={bodyDocRef}>
+                      <RichTextEditor
+                        houseStyle
+                        value={form.body}
+                        onChange={(html) => set("body", html)}
+                        mergeFields={mergeFields}
+                        highlightTokens={
+                          mergeFields.length ? knownTokens : undefined
+                        }
+                      />
+                    </div>
                   </CardContent>
                 </Card>
               )}
             </div>
 
             <div className="space-y-4">
+              {part === "body" && (
+                <ContentsPanel rootRef={bodyDocRef} watch={part} />
+              )}
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">Template details</CardTitle>
