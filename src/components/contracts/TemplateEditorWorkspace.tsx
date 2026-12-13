@@ -64,6 +64,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import {
   COVER_PAGE_STARTER,
+  houseStarter,
   starterFor,
 } from "@/lib/contract-template-starters";
 
@@ -342,7 +343,7 @@ export function TemplateEditorWorkspace({
   const warnings: string[] = [];
   if (form.tocEnabled && !bodyEmpty && outline.length === 0)
     warnings.push(
-      "The table of contents is on, but the body has no headings (Heading 1–3) — the contents page will be left out.",
+      "The table of contents is on, but the body has no clause headings or schedules (or Heading 1–3) — the contents page will be left out.",
     );
   if (!bodyEmpty && counts.size === 0)
     warnings.push(
@@ -681,8 +682,8 @@ export function TemplateEditorWorkspace({
                         ) : (
                           <p className="text-sm text-muted-foreground">
                             Nothing yet — the body has no headings. Mark the
-                            section titles in the body as Heading 1, 2 or 3 and
-                            they appear here.
+                            section titles in the body as Clause heading (or
+                            Schedule heading) and they appear here, numbered.
                           </p>
                         )}
                         <Button
@@ -717,7 +718,9 @@ export function TemplateEditorWorkspace({
                         onClick={() => {
                           bodyEditorRef.current
                             ?.chain()
-                            .setContent(starter.html, { emitUpdate: true })
+                            .setContent(houseStarter(starter.html), {
+                              emitUpdate: true,
+                            })
                             .focus("start")
                             .run();
                           // Back to the top of the document, not the cursor's end.
@@ -733,12 +736,17 @@ export function TemplateEditorWorkspace({
                     </div>
                   )}
                   <p className="text-xs text-muted-foreground">
-                    The agreement itself. Use Heading 1, 2 and 3 for the section
-                    titles — they build the table of contents.
+                    The agreement itself. Choose each paragraph's type (clause
+                    heading, 1.1, (a), (i), schedule) — the numbers are added
+                    automatically and the clause headings and schedules build
+                    the table of contents. Tab and Shift+Tab change the level;
+                    paste a contract and press Format document to apply the
+                    house style.
                   </p>
                   <div className="min-h-0 flex-1">
                     <RichTextEditor
                       fill
+                      houseStyle
                       value={form.content}
                       onChange={(html) => set("content", html)}
                       highlightTokens={

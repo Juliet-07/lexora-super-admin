@@ -1,0 +1,101 @@
+/*
+ * Lexora house style for contracts.
+ *
+ * Paragraph types are stored as data-lx="h|c1|c2|a|r|cont|sch" and the number
+ * as data-n (worked out by src/lib/houseStyle.ts). The indents come from the
+ * --np (paragraph indent) and --w (number column) variables written onto each
+ * paragraph. Nothing here applies to a paragraph without data-lx.
+ */
+p[data-lx],
+div[data-lx] {
+  margin: 0 0 6pt;
+  margin-left: var(--np, 0px);
+  text-align: justify;
+  line-height: 1.15;
+  hyphens: none;
+}
+[data-lx]::before {
+  content: attr(data-n);
+  display: inline-block;
+  text-indent: 0;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-lx="cont"]::before {
+  content: none;
+}
+[data-lx="c1"],
+[data-lx="c2"],
+[data-lx="a"],
+[data-lx="r"] {
+  padding-left: var(--w, 0px);
+  text-indent: calc(var(--w, 0px) * -1);
+}
+[data-lx="c1"]::before,
+[data-lx="c2"]::before,
+[data-lx="a"]::before,
+[data-lx="r"]::before {
+  width: var(--w, 0px);
+}
+[data-lx="h"],
+[data-lx="sch"] {
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: left;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+p[data-lx="h"] {
+  margin: 12pt 0 6pt;
+}
+p[data-lx="sch"] {
+  margin: 0 0 12pt;
+  break-before: page;
+}
+[data-lx="h"]::before,
+[data-lx="sch"]::before {
+  margin-right: 0.45em;
+}
+/* an empty schedule heading shows "SCHEDULE 1" with no trailing gap */
+[data-lx="sch"]:empty::before {
+  margin-right: 0;
+}
+
+/* the page the editor and the previews draw */
+.lx-doc {
+  font-family: Aptos, "Aptos Display", Calibri, "Segoe UI", Arial, sans-serif;
+  font-size: 11pt;
+  line-height: 1.15;
+  color: #000;
+}
+.lx-doc p:not([data-lx]) {
+  margin: 0 0 6pt;
+  text-align: justify;
+}
+.lx-doc table {
+  border-collapse: collapse;
+}
+.lx-doc a {
+  color: #1e4fd8;
+  text-decoration: underline;
+}
+[data-lx-ref] {
+  border-bottom: 1px dotted #9a92ef;
+}
+@keyframes lx-flash {
+  0% {
+    background: #fff3a8;
+  }
+  100% {
+    background: transparent;
+  }
+}
+.lx-flash {
+  animation: lx-flash 1.4s ease-out;
+}
+.lx-doc td p,
+.lx-doc th p {
+  margin: 0;
+  text-align: left;
+}

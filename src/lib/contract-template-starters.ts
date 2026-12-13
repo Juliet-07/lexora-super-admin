@@ -2,6 +2,8 @@
 // new one begins as a structure of real fields instead of a blank page.
 // Every {{token}} here must exist in the engine's merge-field registry.
 
+import { formatDocument, kindOf, setKind } from "@/lib/houseStyle";
+
 export const DEAL_CONTRACT_STARTER = `
 <h2>{{title}}</h2>
 <p>Reference {{contractReference}}. This agreement is made on {{effectiveDate}} between {{partyAName}} of {{partyAAddress}} ("Party A") and {{partyBName}} of {{partyBAddress}} ("Party B").</p>
@@ -51,6 +53,24 @@ export const TERM_SHEET_STARTER = `
 <p>For {{partyAName}}: {{partyASignatory}}, {{partyATitle}}</p>
 <p>For {{partyBName}}: {{partyBSignatory}}, {{partyBTitle}}</p>
 `.trim();
+
+// The same outline in the house style: numbered headings become clause
+// headings and the paragraphs under them clauses, "(a)" lines become
+// paragraphs — so the numbers are generated, not typed.
+export function houseStarter(html: string): string {
+  if (typeof document === "undefined") return html;
+  const root = document.createElement("div");
+  root.innerHTML = html;
+  formatDocument(root);
+  let inClause = false;
+  for (const el of Array.from(root.children) as HTMLElement[]) {
+    const kind = kindOf(el);
+    if (kind === "h" || kind === "sch") inClause = true;
+    else if (/^H[1-6]$/.test(el.tagName)) inClause = false;
+    else if (el.tagName === "P" && !kind && inClause) setKind(el, "c1");
+  }
+  return root.innerHTML;
+}
 
 export const starterFor = (
   moduleKey: string,

@@ -43,7 +43,34 @@ import {
   AlignCenter,
   AlignRight,
   AlignJustify,
+  IndentIncrease,
+  IndentDecrease,
+  Sparkles,
+  ListTree,
+  ClipboardPaste,
+  Hash,
+  Baseline,
+  Highlighter,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  HouseStyle,
+  lxNumberingKey,
+} from "@/components/richtext/houseStyleExtension";
+import {
+  HouseButtons,
+  HouseCheckBar,
+  HouseTypeMenu,
+  insertBlocks,
+} from "@/components/richtext/HouseStyleControls";
+import { HOUSE, parseImport } from "@/lib/houseStyle";
 import { Toggle } from "@/components/ui/toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,6 +123,11 @@ interface RichTextEditorProps {
   // of whatever scrolls — the page, a dialog or a panel). Use this to leave room
   // when something else is pinned at the top of that scroller.
   stickyTop?: number;
+  // The contract house style: paragraph types (clause, sub-clause, (a), (i),
+  // schedule…) with automatic numbering, Format document, import, contents,
+  // cross-references and style checks. The document shows as a page in the
+  // house typeface. Without it the editor behaves exactly as before.
+  houseStyle?: boolean;
 }
 
 // Shows each {{token}} as a chip. Purely visual — it adds a class around
@@ -213,6 +245,20 @@ const TextStyle = Mark.create({
         renderHTML: (attrs: { family?: string | null }) =>
           attrs.family ? { style: `font-family: ${attrs.family}` } : {},
       },
+      color: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.style.color || null,
+        renderHTML: (attrs: { color?: string | null }) =>
+          attrs.color ? { style: `color: ${attrs.color}` } : {},
+      },
+      background: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.style.backgroundColor || null,
+        renderHTML: (attrs: { background?: string | null }) =>
+          attrs.background
+            ? { style: `background-color: ${attrs.background}` }
+            : {},
+      },
     };
   },
   parseHTML() {
@@ -220,7 +266,11 @@ const TextStyle = Mark.create({
       {
         tag: "span",
         getAttrs: (el: HTMLElement | string) =>
-          typeof el !== "string" && (el.style.fontSize || el.style.fontFamily)
+          typeof el !== "string" &&
+          (el.style.fontSize ||
+            el.style.fontFamily ||
+            el.style.color ||
+            el.style.backgroundColor)
             ? null
             : false,
       },
@@ -235,15 +285,28 @@ const TextStyle = Mark.create({
 // altogether once nothing is set.
 function setTextStyle(
   editor: Editor,
-  patch: { size?: string | null; family?: string | null },
+  patch: {
+    size?: string | null;
+    family?: string | null;
+    color?: string | null;
+    background?: string | null;
+  },
 ) {
   const cur = editor.getAttributes("textStyle") as {
     size?: string | null;
     family?: string | null;
+    color?: string | null;
+    background?: string | null;
   };
-  const next = { size: cur.size ?? null, family: cur.family ?? null, ...patch };
+  const next = {
+    size: cur.size ?? null,
+    family: cur.family ?? null,
+    color: cur.color ?? null,
+    background: cur.background ?? null,
+    ...patch,
+  };
   const chain = editor.chain().focus();
-  if (!next.size && !next.family) {
+  if (!next.size && !next.family && !next.color && !next.background) {
     chain.unsetMark("textStyle", { extendEmptyMarkRange: true }).run();
   } else {
     chain.setMark("textStyle", next).run();
@@ -251,6 +314,7 @@ function setTextStyle(
 }
 
 const FONT_FAMILIES = [
+  { label: "Aptos", value: "Aptos, Calibri, Arial, sans-serif" },
   { label: "Arial", value: "Arial, sans-serif" },
   { label: "Times New Roman", value: "'Times New Roman', serif" },
   { label: "Georgia", value: "Georgia, serif" },
@@ -259,7 +323,36 @@ const FONT_FAMILIES = [
   { label: "Verdana", value: "Verdana, sans-serif" },
   { label: "Calibri", value: "Calibri, sans-serif" },
   { label: "Trebuchet MS", value: "'Trebuchet MS', sans-serif" },
+  { label: "Tahoma", value: "Tahoma, sans-serif" },
+  { label: "Cambria", value: "Cambria, serif" },
+  { label: "Book Antiqua", value: "'Book Antiqua', Palatino, serif" },
 ];
+
+const TEXT_COLORS = [
+  "#000000",
+  "#434343",
+  "#7f7f7f",
+  "#b91c1c",
+  "#c2410c",
+  "#a16207",
+  "#15803d",
+  "#0e7490",
+  "#1d4ed8",
+  "#6d28d9",
+  "#be185d",
+  "#6C5CE7",
+];
+const HIGHLIGHT_COLORS = [
+  "#fef08a",
+  "#bbf7d0",
+  "#bae6fd",
+  "#e9d5ff",
+  "#fecdd3",
+  "#fed7aa",
+  "#e5e7eb",
+];
+// the house style sets sizes in points (11 pt is the house size)
+const HOUSE_FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
 
 // Paragraph / heading indent, stored as an inline left margin so it survives
 // wherever the HTML is shown or turned into a PDF. List items nest instead.
@@ -317,6 +410,23 @@ const TableExtensions = [
   TableRow,
   TableHeader.configure({ HTMLAttributes: { style: HEADER_STYLE } }),
   TableCell.configure({ HTMLAttributes: { style: CELL_STYLE } }),
+];
+// The house style's tables: 1 px black borders, 3 pt 5 pt padding, bold
+// header row without a fill.
+const HOUSE_TABLE_STYLE =
+  "border-collapse: collapse; width: 100%; margin: 0 0 6pt;";
+const HOUSE_CELL =
+  "border: 1px solid #000; padding: 3pt 5pt; vertical-align: top; text-align: left; color: #000;";
+const HouseTableExtensions = [
+  Table.configure({
+    resizable: false,
+    HTMLAttributes: { style: HOUSE_TABLE_STYLE },
+  }),
+  TableRow,
+  TableHeader.configure({
+    HTMLAttributes: { style: `${HOUSE_CELL} font-weight: bold;` },
+  }),
+  TableCell.configure({ HTMLAttributes: { style: HOUSE_CELL } }),
 ];
 
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48];
@@ -754,16 +864,102 @@ function TableMenu({ editor }: { editor: Editor }) {
   );
 }
 
+// A palette for text colour or highlight, with a custom colour and a way back
+// to "automatic".
+function ColorMenu({
+  title,
+  icon,
+  colors,
+  onPick,
+  onClear,
+  clearLabel,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  colors: string[];
+  onPick: (c: string) => void;
+  onClear: () => void;
+  clearLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const custom = useRef("");
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={title}
+          title={title}
+        >
+          {icon}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-auto p-2"
+        align="start"
+        onCloseAutoFocus={(e) => e.preventDefault()}
+      >
+        <div className="grid grid-cols-6 gap-1.5">
+          {colors.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={`${title} ${c}`}
+              className="h-6 w-6 rounded border"
+              style={{ background: c }}
+              onClick={() => {
+                onPick(c);
+                setOpen(false);
+              }}
+            />
+          ))}
+        </div>
+        <label className="mt-2 flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-muted">
+          <input
+            type="color"
+            defaultValue="#6C5CE7"
+            className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
+            onChange={(e) => {
+              custom.current = e.currentTarget.value;
+            }}
+            onBlur={() => {
+              if (!custom.current) return;
+              onPick(custom.current);
+              custom.current = "";
+              setOpen(false);
+            }}
+          />
+          Custom colour…
+        </label>
+        <button
+          type="button"
+          className="w-full rounded px-2 py-1 text-left text-xs hover:bg-muted"
+          onClick={() => {
+            onClear();
+            setOpen(false);
+          }}
+        >
+          {clearLabel}
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function Toolbar({
   editor,
   mergeFields,
   images,
   stuckAt,
+  houseStyle,
 }: {
   editor: Editor;
   mergeFields: MergeFieldDef[];
   images?: boolean;
   stuckAt: number;
+  houseStyle?: boolean;
 }) {
   const [imageOpen, setImageOpen] = useState(false);
   // The editor doesn't re-render React on selection moves, so without this
@@ -813,24 +1009,46 @@ function Toolbar({
       >
         <Strikethrough className="h-4 w-4" />
       </Toggle>
-      <Toggle
-        size="sm"
-        pressed={editor.isActive("code")}
-        onPressedChange={() => editor.chain().focus().toggleCode().run()}
-        aria-label="Inline code"
-      >
-        <Code2 className="h-4 w-4" />
-      </Toggle>
+      {houseStyle ? (
+        <>
+          <ColorMenu
+            title="Text colour"
+            icon={<Baseline className="h-4 w-4" />}
+            colors={TEXT_COLORS}
+            onPick={(c) => setTextStyle(editor, { color: c })}
+            onClear={() => setTextStyle(editor, { color: null })}
+            clearLabel="Automatic"
+          />
+          <ColorMenu
+            title="Highlight"
+            icon={<Highlighter className="h-4 w-4" />}
+            colors={HIGHLIGHT_COLORS}
+            onPick={(c) => setTextStyle(editor, { background: c })}
+            onClear={() => setTextStyle(editor, { background: null })}
+            clearLabel="No highlight"
+          />
+        </>
+      ) : (
+        <Toggle
+          size="sm"
+          pressed={editor.isActive("code")}
+          onPressedChange={() => editor.chain().focus().toggleCode().run()}
+          aria-label="Inline code"
+        >
+          <Code2 className="h-4 w-4" />
+        </Toggle>
+      )}
 
       <Separator orientation="vertical" className="mx-1 h-6" />
 
+      {houseStyle && <HouseTypeMenu editor={editor} />}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 gap-1 px-2 text-xs"
+            className={cn("h-8 gap-1 px-2 text-xs", houseStyle && "hidden")}
             aria-label="Paragraph style"
           >
             {editor.isActive("heading", { level: 1 })
@@ -881,7 +1099,7 @@ function Toolbar({
           <DropdownMenuItem
             onSelect={() => setTextStyle(editor, { family: null })}
           >
-            Default
+            {houseStyle ? `Default (${HOUSE.font}, house style)` : "Default"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           {FONT_FAMILIES.map((f) => (
@@ -908,7 +1126,7 @@ function Toolbar({
             <Type className="h-4 w-4" />
             {(
               editor.getAttributes("textStyle").size as string | undefined
-            )?.replace("px", "") ?? "Size"}
+            )?.replace(/px|pt/, "") ?? "Size"}
             <ChevronDown className="h-3 w-3 opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -917,15 +1135,22 @@ function Toolbar({
           <DropdownMenuItem
             onSelect={() => setTextStyle(editor, { size: null })}
           >
-            Default
+            {houseStyle ? `Default (${HOUSE.fontSizePt} pt)` : "Default"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          {FONT_SIZES.map((px) => (
+          {(houseStyle ? HOUSE_FONT_SIZES : FONT_SIZES).map((n) => (
             <DropdownMenuItem
-              key={px}
-              onSelect={() => setTextStyle(editor, { size: `${px}px` })}
+              key={n}
+              onSelect={() =>
+                setTextStyle(editor, {
+                  size: `${n}${houseStyle ? "pt" : "px"}`,
+                })
+              }
             >
-              <span style={{ fontSize: Math.min(px, 24) }}>{px}</span>
+              <span style={{ fontSize: Math.min(n, 24) }}>
+                {n}
+                {houseStyle ? " pt" : ""}
+              </span>
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -956,14 +1181,31 @@ function Toolbar({
       >
         <List className="h-4 w-4" />
       </Toggle>
-      <Toggle
-        size="sm"
-        pressed={editor.isActive("orderedList")}
-        onPressedChange={() => editor.chain().focus().toggleOrderedList().run()}
-        aria-label="Numbered list"
-      >
-        <ListOrdered className="h-4 w-4" />
-      </Toggle>
+      {houseStyle ? (
+        // the house style's numbered list is (a), (b), (c) paragraphs
+        <Toggle
+          size="sm"
+          pressed={editor.getAttributes("paragraph").lxKind === "a"}
+          onPressedChange={(on) =>
+            (editor.chain().focus() as any).setLxKind(on ? "a" : null).run()
+          }
+          aria-label="Lettered paragraphs (a), (b)"
+          title="Lettered paragraphs (a), (b), (c)"
+        >
+          <ListOrdered className="h-4 w-4" />
+        </Toggle>
+      ) : (
+        <Toggle
+          size="sm"
+          pressed={editor.isActive("orderedList")}
+          onPressedChange={() =>
+            editor.chain().focus().toggleOrderedList().run()
+          }
+          aria-label="Numbered list"
+        >
+          <ListOrdered className="h-4 w-4" />
+        </Toggle>
+      )}
       <Toggle
         size="sm"
         pressed={editor.isActive("blockquote")}
@@ -972,26 +1214,55 @@ function Toolbar({
       >
         <Quote className="h-4 w-4" />
       </Toggle>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => changeIndent(editor, -1)}
-        aria-label="Decrease indent"
-        title="Decrease indent"
-      >
-        <Outdent className="h-4 w-4" />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={() => changeIndent(editor, 1)}
-        aria-label="Increase indent"
-        title="Increase indent"
-      >
-        <Indent className="h-4 w-4" />
-      </Button>
+      {houseStyle && !editor.isActive("listItem") ? (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              (editor.chain().focus() as any).moveLxLevel(-1).run()
+            }
+            aria-label="Up one numbering level"
+            title="Up one numbering level (Shift+Tab)"
+          >
+            <IndentDecrease className="h-4 w-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => (editor.chain().focus() as any).moveLxLevel(1).run()}
+            aria-label="Down one numbering level"
+            title="Down one numbering level (Tab)"
+          >
+            <IndentIncrease className="h-4 w-4" />
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => changeIndent(editor, -1)}
+            aria-label="Decrease indent"
+            title="Decrease indent"
+          >
+            <Outdent className="h-4 w-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => changeIndent(editor, 1)}
+            aria-label="Increase indent"
+            title="Increase indent"
+          >
+            <Indent className="h-4 w-4" />
+          </Button>
+        </>
+      )}
 
       <Separator orientation="vertical" className="mx-1 h-6" />
 
@@ -1034,6 +1305,13 @@ function Toolbar({
       >
         <RemoveFormatting className="h-4 w-4" />
       </Button>
+
+      {houseStyle && (
+        <>
+          <Separator orientation="vertical" className="mx-1 h-6" />
+          <HouseButtons editor={editor} />
+        </>
+      )}
 
       {images && (
         <>
@@ -1118,8 +1396,10 @@ export function RichTextEditor({
   onEditorReady,
   fill = false,
   stickyTop = 0,
+  houseStyle = false,
 }: RichTextEditorProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<Editor | null>(null);
   const [stuckAt, setStuckAt] = useState(stickyTop);
   // A sticky bar sits inside the scrolling area's padding, so text scrolling
   // under it would show above the bar. Pull the bar up by that padding.
@@ -1143,7 +1423,7 @@ export function RichTextEditor({
       TextStyle,
       TextAlign,
       Indentable,
-      ...TableExtensions,
+      ...(houseStyle ? [HouseStyle, ...HouseTableExtensions] : TableExtensions),
       ...(images ? [ImageBlock] : []),
       MergeTokenHighlight,
     ],
@@ -1151,21 +1431,50 @@ export function RichTextEditor({
     editorProps: {
       attributes: {
         class: cn(
-          "prose prose-invert prose-sm sm:prose-base max-w-none px-4 py-4 focus:outline-none",
-          "prose-headings:text-foreground prose-p:text-foreground/90 prose-strong:text-foreground",
-          "prose-li:text-foreground/90 prose-blockquote:border-primary prose-blockquote:text-muted-foreground",
-          "prose-img:rounded-lg prose-img:mx-auto prose-hr:my-8",
-          "[&_td_p]:m-0 [&_th_p]:m-0 [&_th_p]:!text-[#111] [&_table]:my-3",
+          houseStyle
+            ? // the contract as a page: white, black text, the house typeface
+              "lx-doc prose prose-sm max-w-none bg-white px-12 py-10 text-black focus:outline-none [&_td_p]:m-0 [&_th_p]:m-0 [&_table]:my-2 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:text-lg [&_h2]:font-bold [&_h3]:text-base [&_h3]:font-bold [&_h1]:text-black [&_h2]:text-black [&_h3]:text-black [&_p]:text-black [&_li]:text-black [&_strong]:text-black"
+            : cn(
+                "prose prose-invert prose-sm sm:prose-base max-w-none px-4 py-4 focus:outline-none",
+                "prose-headings:text-foreground prose-p:text-foreground/90 prose-strong:text-foreground",
+                "prose-li:text-foreground/90 prose-blockquote:border-primary prose-blockquote:text-muted-foreground",
+                "prose-img:rounded-lg prose-img:mx-auto prose-hr:my-8",
+                "[&_td_p]:m-0 [&_th_p]:m-0 [&_th_p]:!text-[#111] [&_table]:my-3",
+              ),
           fill ? "min-h-full" : "min-h-[420px]",
         ),
       },
+      // Pasting several lines (or a table) lays them out in the house style.
+      handlePaste: houseStyle
+        ? (view, event) => {
+            const text = event.clipboardData?.getData("text/plain") ?? "";
+            const html = event.clipboardData?.getData("text/html") ?? "";
+            const hasTable = /<table/i.test(html);
+            const lines = text.split(/\r?\n/).filter((l) => l.trim());
+            if (lines.length < 2 && !hasTable) return false;
+            const ed = editorRef.current;
+            if (!ed) return false;
+            event.preventDefault();
+            insertBlocks(ed, parseImport(hasTable ? html : text).html);
+            toast.success("Pasted in the house style.", {
+              description: "Ctrl+Z undoes it.",
+            });
+            return true;
+          }
+        : undefined,
     },
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
   });
 
   useEffect(() => {
+    editorRef.current = editor;
     if (editor && value !== editor.getHTML()) {
       editor.commands.setContent(value || "", { emitUpdate: false });
+    }
+    // numbers on a document that arrives without them (or stale ones) are
+    // drawn at once; nothing is saved until the person edits
+    if (editor && houseStyle) {
+      editor.view.dispatch(editor.state.tr.setMeta(lxNumberingKey, true));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
@@ -1205,6 +1514,7 @@ export function RichTextEditor({
         mergeFields={mergeFields}
         images={images}
         stuckAt={stuckAt}
+        houseStyle={houseStyle}
       />
       {fill ? (
         <div
@@ -1220,6 +1530,7 @@ export function RichTextEditor({
       ) : (
         <EditorContent editor={editor} />
       )}
+      {houseStyle && <HouseCheckBar editor={editor} />}
     </div>
   );
 }
